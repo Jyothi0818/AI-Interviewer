@@ -1,7 +1,20 @@
 
 import re
+from functools import lru_cache
 
-# Accept alternative words and phrases for common technical concepts
+from sentence_transformers import SentenceTransformer, util
+
+
+# Load the language model only once
+@lru_cache(maxsize=1)
+def load_model():
+    return SentenceTransformer(
+        "sentence-transformers/all-MiniLM-L6-v2",
+        device="cpu"
+    )
+
+
+# Accept alternative words and phrases
 SYNONYMS = {
     "object": ["instance"],
     "function": ["method", "block of code"],
@@ -31,17 +44,20 @@ def normalize(text):
 
 
 def evaluate_answer(answer, question):
-    answer = normalize(answer)
+    original_answer = answer.strip()
+    answer = normalize(original_answer)
 
     keywords = question.get("keywords", [])
 
     matched = []
     missing = []
 
+    # Step 1: Keyword matching
     for keyword in keywords:
         keyword_clean = normalize(keyword)
 
         alternatives = SYNONYMS.get(keyword_clean, [])
+
         possible_words = [keyword_clean] + [
             normalize(word) for word in alternatives
         ]
@@ -57,21 +73,82 @@ def evaluate_answer(answer, question):
         else:
             missing.append(keyword)
 
-    score = (
-        round((len(matched) / len(keywords)) * 10, 1)
-        if keywords else 0
+    keyword_score = (
+        (len(matched) / len(keywords)) * 10
+        if keywords else None
     )
 
-    if score >= 8:
-        feedback = "Excellent answer! You covered most important points."
-    elif score >= 5:
-        feedback = "Good attempt. Try to include more relevant points."
+    # Step 2: Semantic similarity
+    sample_answer = question.get("sample", "").strip()
+    semantic_score = None
+
+    if original_answer and sample_answer:
+        model = load_model()
+
+        embeddings = model.encode(
+            [original_answer, sample_answer],
+            convert_to_tensor=True
+        )
+
+        similarity = util.cos_sim(
+            embeddings[0],
+            embeddings[1]
+        ).item()
+
+        # Convert similarity into a 0-10 score
+        semantic_score = max(
+            0,
+            min(10, ((similarity - 0.25) / 0.50) * 10)
+        )
+
+    # Step 3: Calculate combined score
+    if keyword_score is not None and semantic_score is not None:
+        score = (0.30 * keyword_score) + (0.70 * semantic_score)
+
+    elif semantic_score is not None:
+        score = semantic_score
+
+    elif keyword_score is not None:
+        score = keyword_score
+
     else:
-        feedback = "Needs improvement. Review the topic and try again."
+        score = 0
+
+    score = round(score, 1)
+
+    # Step 4: Generate feedback
+    if not original_answer:
+        feedback = "No answer provided."
+
+    elif score >= 8:
+        feedback = (
+            "Excellent answer! Your response is highly relevant "
+            "and covers the important concepts."
+        )
+
+    elif score >= 6:
+        feedback = (
+            "Good answer! Your explanation is relevant. "
+            "Add a few more important points to improve it."
+        )
+
+    elif score >= 4:
+        feedback = (
+            "Partially correct. Your answer contains some relevant "
+            "ideas, but needs more explanation."
+        )
+
+    else:
+        feedback = (
+            "Your answer needs improvement. Review the topic "
+            "and try explaining it in more detail."
+        )
 
     return {
         "score": score,
         "matched": matched,
         "missing": missing,
-        "feedback": feedback
+        "feedback": feedback,
+        "keyword_score": round(keyword_score, 1) if keyword_score is not None else None,
+        "semantic_score": round(semantic_score, 1) if semantic_score is not None else None,
     }
