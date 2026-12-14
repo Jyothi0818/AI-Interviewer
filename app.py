@@ -2,6 +2,8 @@ import streamlit as st
 import random
 import re
 from supabase import create_client
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from streamlit_mic_recorder import speech_to_text
 from questions import (
@@ -355,7 +357,14 @@ if st.session_state.show_admin:
                     with st.expander(
                         f"{item['candidate_name']} - Score: {item['overall_score']}/10"
                     ):
-                        st.write("Date:", item["created_at"])
+                        interview_date = datetime.fromisoformat(
+                            item["created_at"]
+                        ).astimezone(ZoneInfo("Asia/Kolkata"))
+
+                        st.write(
+                            "Date:",
+                            interview_date.strftime("%d-%m-%Y, %I:%M %p")
+                        )
                         st.write("Qualification:", item["qualification"])
                         st.write("Job Category:", item["career_type"])
                         st.write("Total Questions:", item["total_questions"])
@@ -468,7 +477,11 @@ if st.session_state.show_history:
                 with st.expander(
                     f"{item['candidate_name']} - Score: {item['overall_score']}/10"
                 ):
-                    st.write("Date:", item["created_at"])
+                    interview_date = datetime.fromisoformat(
+                        item["created_at"]
+                    ).astimezone(ZoneInfo("Asia/Kolkata"))
+
+                    st.write("Date:", interview_date.strftime("%d-%m-%Y, %I:%M %p"))
                     st.write("Qualification:", item["qualification"])
                     st.write("Job Category:", item["career_type"])
                     st.write("Government Category:", item["category"])
